@@ -33,18 +33,6 @@ export default defineConfig({
   base,
   plugins: [
     react(),
-    {
-      name: 'inject-member-gate',
-      transformIndexHtml() {
-        return [
-          {
-            tag: 'script',
-            attrs: { src: './nl-signup.js', defer: true },
-            injectTo: 'body' as const,
-          },
-        ];
-      },
-    },
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'icon.svg', 'maskable-icon.svg'],

@@ -1115,9 +1115,21 @@ export default function App() {
           </span>
           <span className="brand-name">
             PDF Studio
-            <small>by NavigatorsLab</small>
+            <small>
+              <a href="https://navigatorslab.com/" className="brand-home-link">
+                by NavigatorsLab
+              </a>
+            </small>
           </span>
         </div>
+
+        <span
+          className="local-ram-pill"
+          title="100% client-side: pdf-lib, pdfjs-dist, and Tesseract WASM execute strictly inside local browser memory — works offline with 0 bytes uploaded."
+        >
+          <span className="local-ram-dot" aria-hidden="true" />
+          Local RAM · 0 Uploads
+        </span>
 
         {hasDoc ? (
           <>
