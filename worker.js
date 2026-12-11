@@ -25,6 +25,7 @@ const SEC_HEADERS = {
     "style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' data: blob:; " +
     "font-src 'self' data:; " +
+    "manifest-src 'self'; " +
     'connect-src \'self\' blob: https://huggingface.co https://*.huggingface.co; ' +
     "worker-src 'self' blob:; " +
     "media-src 'self' blob:; " +
@@ -61,6 +62,9 @@ export default {
     const asset = await env.ASSETS.fetch(new Request(new URL(path, url.origin), request));
     const headers = new Headers(asset.headers);
     for (const [k, v] of Object.entries(SEC_HEADERS)) headers.set(k, v);
+    if (path === '/sw.js') {
+      headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; connect-src 'self'");
+    }
     return new Response(asset.body, {
       status: asset.status,
       statusText: asset.statusText,

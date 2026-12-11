@@ -1,0 +1,208 @@
+import { useEffect, useRef, useState } from 'react';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+const MUTE_KEY = 'nl_pdf_export_strip_mute_until';
+const SESSION_ACTED_KEY = 'nl_pdf_export_strip_acted';
+
+function isStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return (
+    (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) ||
+    nav.standalone === true
+  );
+}
+
+function isMuted(): boolean {
+  try {
+    if (sessionStorage.getItem(SESSION_ACTED_KEY) === '1') return true;
+    const until = Number(localStorage.getItem(MUTE_KEY) || '0');
+    return Number.isFinite(until) && Date.now() < until;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Zero-Interruption Post-Export Confirmation Strip for PDF Studio.
+ * - Listens for `nl-pdf-exported` events dispatched *after* synchronous file download.
+ * - Uses a 600ms trailing debounce so multi-page `doSplit` bursts collapse into ONE calm banner.
+ * - Captures `beforeinstallprompt` for 1-click desktop/Android offline PWA installation, with
+ *   progressive Bookmark (⌘D / Ctrl+D) + Copy Tool Link fallbacks for Safari/Firefox.
+ */
+export function PostExportStrip() {
+  const [visibleCount, setVisibleCount] = useState<number>(0);
+  const [canInstall, setCanInstall] = useState<boolean>(false);
+  const [bmTip, setBmTip] = useState<boolean>(false);
+  const [copied, setCopied] = useState<boolean>(false);
+
+  const deferredPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
+  const burstRef = useRef<number>(0);
+  const debounceTimerRef = useRef<number | null>(null);
+  const hideTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      deferredPromptRef.current = e as BeforeInstallPromptEvent;
+      setCanInstall(true);
+    };
+    const onAppInstalled = () => {
+      deferredPromptRef.current = null;
+      setCanInstall(false);
+    };
+    const onExported = () => {
+      if (isMuted()) return;
+      burstRef.current += 1;
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+      debounceTimerRef.current = window.setTimeout(() => {
+        const count = burstRef.current;
+        burstRef.current = 0;
+        debounceTimerRef.current = null;
+        if (isMuted()) return;
+        setVisibleCount(count);
+        setBmTip(false);
+        setCopied(false);
+        if (hideTimerRef.current !== null) {
+          window.clearTimeout(hideTimerRef.current);
+        }
+        hideTimerRef.current = window.setTimeout(() => {
+          setVisibleCount(0);
+        }, isStandalonePwa() ? 6000 : 14_000);
+      }, 600);
+    };
+
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    window.addEventListener('nl-pdf-exported', onExported);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+      window.removeEventListener('nl-pdf-exported', onExported);
+      if (debounceTimerRef.current !== null) window.clearTimeout(debounceTimerRef.current);
+      if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
+    };
+  }, []);
+
+  if (visibleCount <= 0) return null;
+
+  const standalone = isStandalonePwa();
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+  const shortcut = isMac ? '⌘D' : 'Ctrl+D';
+
+  const dismiss = (mute24h: boolean) => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    setVisibleCount(0);
+    if (mute24h) {
+      try {
+        localStorage.setItem(MUTE_KEY, String(Date.now() + 86_400_000));
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
+  const handleInstall = async () => {
+    const p = deferredPromptRef.current;
+    if (!p) return;
+    try {
+      await p.prompt();
+      await p.userChoice;
+    } catch {
+      /* ignore */
+    }
+    deferredPromptRef.current = null;
+    setCanInstall(false);
+    try {
+      sessionStorage.setItem(SESSION_ACTED_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+    dismiss(false);
+  };
+
+  const handleBookmark = () => {
+    setBmTip(true);
+    try {
+      sessionStorage.setItem(SESSION_ACTED_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+    window.setTimeout(() => setBmTip(false), 3000);
+  };
+
+  const handleCopy = async () => {
+    const cleanUrl = window.location.href.split('#')[0];
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(cleanUrl);
+      ok = true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = cleanUrl;
+        ta.style.cssText = 'position:fixed;opacity:0;';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setCopied(true);
+      try {
+        sessionStorage.setItem(SESSION_ACTED_KEY, '1');
+      } catch {
+        /* ignore */
+      }
+      window.setTimeout(() => setCopied(false), 2400);
+    }
+  };
+
+  return (
+    <div className="nl-export-strip" role="status" aria-live="polite">
+      <div className="nl-export-msg">
+        <span className="nl-export-check" aria-hidden="true">✓</span>
+        <span>
+          <strong>
+            {visibleCount > 1 ? `${visibleCount} files processed` : 'Processed'} 100% in local RAM
+          </strong>{' '}
+          — 0 bytes uploaded.
+        </span>
+      </div>
+      <div className="nl-export-actions">
+        {!standalone && canInstall ? (
+          <button type="button" className="nl-exp-btn primary" onClick={() => void handleInstall()}>
+            Install Offline App
+          </button>
+        ) : !standalone ? (
+          <button type="button" className="nl-exp-btn" onClick={handleBookmark}>
+            {bmTip ? `Press ${shortcut} to save` : `Bookmark (${shortcut})`}
+          </button>
+        ) : null}
+        <button type="button" className="nl-exp-btn" onClick={() => void handleCopy()}>
+          {copied ? 'Link Copied ✓' : 'Copy Tool Link'}
+        </button>
+        <button
+          type="button"
+          className="nl-exp-close"
+          aria-label="Dismiss confirmation bar for 24 hours"
+          onClick={() => dismiss(true)}
+        >
+          ×
+        </button>
+      </div>
+    </div>
+  );
+}

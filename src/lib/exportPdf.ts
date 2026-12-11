@@ -1012,6 +1012,9 @@ export function downloadBytes(bytes: Uint8Array, filename: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('nl-pdf-exported'));
+  }
 }
 
 export function niceFileName(name: string, action: string, n?: number): string {

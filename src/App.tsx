@@ -27,6 +27,7 @@ import { fieldsForSource, clearFieldCache } from './lib/formOverlay';
 import type { FieldDesc } from './lib/forms';
 import { Icon } from './components/icons';
 import { Landing } from './components/Landing';
+import { PostExportStrip } from './components/PostExportStrip';
 
 let toastSeq = 0;
 
@@ -311,6 +312,7 @@ export default function App() {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
+      window.dispatchEvent(new CustomEvent('nl-pdf-exported'));
       toast(t('app.pagePngDone', { n: idx + 1 }));
     } catch (err) {
       toast(err instanceof Error ? err.message : t('app.pngFailed'));
@@ -1552,6 +1554,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <PostExportStrip />
 
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
