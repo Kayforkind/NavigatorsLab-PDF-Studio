@@ -12,6 +12,11 @@ import { runOcr, OCR_LANGS, isOcrLang, type OcrLang } from './lib/ocr';
 import { buildPdf, downloadBytes, niceFileName, defaultStamps, type DocMeta, type StampOptions } from './lib/exportPdf';
 import { compressPdfBytes } from './lib/compress';
 import { verifyRedactedExport } from './lib/redactVerify';
+import {
+  buildRedactionReceipt,
+  downloadRedactionReceipt,
+  type RedactionReceipt,
+} from './lib/redactionReceipt';
 import { imagesToPdf, pageToPng } from './lib/images';
 import { makeSamplePdf } from './lib/sample';
 import { PageSheet } from './components/PageSheet';
@@ -145,6 +150,7 @@ export default function App() {
     }
   });
   const [busy, setBusy] = useState('');
+  const [lastReceipt, setLastReceipt] = useState<RedactionReceipt | null>(null);
   const [toasts, setToasts] = useState<Array<{ id: number; msg: string }>>([]);
   const [dropState, setDropState] = useState<'none' | 'over'>('none');
   const [rotNoticeDismissed, setRotNoticeDismissed] = useState(false);
@@ -269,6 +275,39 @@ export default function App() {
       setBusy('');
     }
   }, [busy, openBytes]);
+
+  // Deep-link support from static SEO task landing pages (?tool=redact&sample=1&modal=forms)
+  const deepLinkRanRef = useRef(false);
+  useEffect(() => {
+    if (deepLinkRanRef.current || typeof window === 'undefined') return;
+    deepLinkRanRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const reqTool = params.get('tool') as ToolId | null;
+    const validTools: readonly ToolId[] = [
+      'select', 'highlight', 'underline', 'strike', 'ink', 'text', 'edit',
+      'note', 'sign', 'image', 'redact', 'whiteout', 'arrow', 'rect',
+      'ellipse', 'formtext', 'formcheck',
+    ];
+    if (reqTool && validTools.includes(reqTool)) {
+      setTool(reqTool);
+    }
+    const wantSample = params.get('sample') === '1' || params.get('demo') === '1';
+    const reqModal = params.get('modal');
+    if (wantSample) {
+      void (async () => {
+        setBusy(t('app.busyDemo'));
+        try {
+          const bytes = await makeSamplePdf();
+          await openBytes(bytes, 'PDF-Studio-demo.pdf', true);
+          if (reqModal === 'forms' || reqModal === 'compare' || reqModal === 'export') {
+            setModal(reqModal);
+          }
+        } finally {
+          setBusy('');
+        }
+      })();
+    }
+  }, [openBytes, t]);
 
   /** Build a new PDF from image files (one full-bleed page per image) and open it. */
   const openImages = useCallback(
@@ -423,7 +462,18 @@ export default function App() {
           }
         }
         const base = niceFileName(doc.name, payload.range.trim() ? 'extract' : 'edited');
-        downloadBytes(out, base);
+        let receipt: RedactionReceipt | undefined;
+        if (verification && verification.regions > 0) {
+          receipt = await buildRedactionReceipt({
+            sources: doc.sources.map((s) => ({ name: s.name, bytes: s.bytes })),
+            outputName: base,
+            outputBytes: out,
+            pages,
+            verification,
+          });
+          setLastReceipt(receipt);
+        }
+        downloadBytes(out, base, receipt ? { receipt } : undefined);
         const vnote = verification
           ? ` ${t('app.redactVerified', { regions: verification.regions, strings: verification.stringsChecked })}`
           : '';
@@ -515,7 +565,18 @@ export default function App() {
     try {
       const { bytes, pages, verification } = await buildPdf({ doc, meta, range: '', formValues, flattenForms: true, proxies: proxiesRef.current });
       const base = niceFileName(doc.name, 'filled');
-      downloadBytes(bytes, base);
+      let receipt: RedactionReceipt | undefined;
+      if (verification && verification.regions > 0) {
+        receipt = await buildRedactionReceipt({
+          sources: doc.sources.map((s) => ({ name: s.name, bytes: s.bytes })),
+          outputName: base,
+          outputBytes: bytes,
+          pages,
+          verification,
+        });
+        setLastReceipt(receipt);
+      }
+      downloadBytes(bytes, base, receipt ? { receipt } : undefined);
       const vnote = verification
         ? ` ${t('app.redactVerified', { regions: verification.regions, strings: verification.stringsChecked })}`
         : '';
@@ -1208,6 +1269,16 @@ export default function App() {
             <button className="tb-btn icon collapsible" onClick={() => setModal('export')} title={t('app.exportTitle')}>
               <Icon.props />
             </button>
+            {lastReceipt ? (
+              <button
+                type="button"
+                className="tb-btn collapsible"
+                onClick={() => downloadRedactionReceipt(lastReceipt)}
+                title="Download verifiable SHA-256 zero-upload redaction compliance receipt (REDACTION_RECEIPT.json)"
+              >
+                ✓ Receipt JSON
+              </button>
+            ) : null}
             <button className="tb-btn icon save-icon-btn" onClick={quickSave} title={t('app.saveTitle')}>
               <Icon.download />
             </button>

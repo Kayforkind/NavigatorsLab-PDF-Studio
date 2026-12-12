@@ -1002,7 +1002,11 @@ export async function buildPdf({ doc, meta, range, formValues, flattenForms, sta
   return { bytes, pages: pagesToExport.length, coveredStrings: [] };
 }
 
-export function downloadBytes(bytes: Uint8Array, filename: string) {
+export function downloadBytes(
+  bytes: Uint8Array,
+  filename: string,
+  detail?: { receipt?: unknown },
+) {
   const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1013,7 +1017,7 @@ export function downloadBytes(bytes: Uint8Array, filename: string) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('nl-pdf-exported'));
+    window.dispatchEvent(new CustomEvent('nl-pdf-exported', { detail: { filename, ...detail } }));
   }
 }
 

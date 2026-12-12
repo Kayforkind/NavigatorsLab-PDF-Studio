@@ -41,6 +41,24 @@ const SEC_HEADERS = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
+const SEO_TASK_SLUGS = new Set([
+  'redact-pdf-locally',
+  'edit-pdf-text-offline',
+  'sign-pdf-offline',
+  'merge-pdf-locally',
+  'split-pdf-pages',
+  'compress-pdf-offline',
+  'ocr-pdf-locally',
+  'fill-pdf-forms',
+  'compare-pdf-offline',
+  'add-watermark-pdf',
+  'remove-pdf-metadata',
+  'hipaa-pdf-redaction',
+  'legal-pdf-redaction',
+  'convert-images-to-pdf',
+  'rotate-reorder-pdf',
+]);
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -57,13 +75,26 @@ export default {
       return Response.redirect(
         'https://navigatorslab.com/pdf-studio/docs/comparison.html', 301);
     }
-    if (path === '/' || path.endsWith('/')) path += 'index.html';
+    // Canonical static task-intent SEO landing pages (/pdf-studio/<slug>)
+    const cleanSlug = path.replace(/^\/+|\/+$/g, '');
+    if (SEO_TASK_SLUGS.has(cleanSlug)) {
+      if (path.endsWith('/')) {
+        return Response.redirect(`${url.origin}/pdf-studio/${cleanSlug}${url.search}`, 301);
+      }
+      path = `/seo/${cleanSlug}/index.html`;
+    } else if (path === '/' || path.endsWith('/')) {
+      path += 'index.html';
+    }
     if (!path.startsWith('/')) path = '/' + path;
     const asset = await env.ASSETS.fetch(new Request(new URL(path, url.origin), request));
     const headers = new Headers(asset.headers);
     for (const [k, v] of Object.entries(SEC_HEADERS)) headers.set(k, v);
     if (path === '/sw.js') {
       headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; connect-src 'self'");
+    }
+    if (path.startsWith('/seo/')) {
+      headers.set('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
+      headers.set('Content-Type', 'text/html; charset=utf-8');
     }
     return new Response(asset.body, {
       status: asset.status,

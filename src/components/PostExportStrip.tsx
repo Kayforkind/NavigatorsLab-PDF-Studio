@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { downloadRedactionReceipt, type RedactionReceipt } from '../lib/redactionReceipt';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -36,12 +37,14 @@ function isMuted(): boolean {
  */
 export function PostExportStrip() {
   const [visibleCount, setVisibleCount] = useState<number>(0);
+  const [receipt, setReceipt] = useState<RedactionReceipt | null>(null);
   const [canInstall, setCanInstall] = useState<boolean>(false);
   const [bmTip, setBmTip] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
 
   const deferredPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
   const burstRef = useRef<number>(0);
+  const pendingReceiptRef = useRef<RedactionReceipt | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
 
@@ -55,18 +58,26 @@ export function PostExportStrip() {
       deferredPromptRef.current = null;
       setCanInstall(false);
     };
-    const onExported = () => {
-      if (isMuted()) return;
+    const onExported = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ receipt?: RedactionReceipt }>).detail;
+      const incomingReceipt = detail?.receipt ?? null;
+      if (incomingReceipt) {
+        pendingReceiptRef.current = incomingReceipt;
+      }
+      if (!incomingReceipt && isMuted()) return;
       burstRef.current += 1;
       if (debounceTimerRef.current !== null) {
         window.clearTimeout(debounceTimerRef.current);
       }
       debounceTimerRef.current = window.setTimeout(() => {
         const count = burstRef.current;
+        const latestReceipt = pendingReceiptRef.current;
         burstRef.current = 0;
+        pendingReceiptRef.current = null;
         debounceTimerRef.current = null;
-        if (isMuted()) return;
+        if (!latestReceipt && isMuted()) return;
         setVisibleCount(count);
+        setReceipt(latestReceipt);
         setBmTip(false);
         setCopied(false);
         if (hideTimerRef.current !== null) {
@@ -74,7 +85,7 @@ export function PostExportStrip() {
         }
         hideTimerRef.current = window.setTimeout(() => {
           setVisibleCount(0);
-        }, isStandalonePwa() ? 6000 : 14_000);
+        }, latestReceipt ? 22_000 : isStandalonePwa() ? 6000 : 14_000);
       }, 600);
     };
 
@@ -176,12 +187,26 @@ export function PostExportStrip() {
         <span className="nl-export-check" aria-hidden="true">✓</span>
         <span>
           <strong>
-            {visibleCount > 1 ? `${visibleCount} files processed` : 'Processed'} 100% in local RAM
+            {receipt
+              ? `Verified 0 leaks (${receipt.redactionVerification.regions} redaction${receipt.redactionVerification.regions === 1 ? '' : 's'})`
+              : visibleCount > 1
+                ? `${visibleCount} files processed 100% in local RAM`
+                : 'Processed 100% in local RAM'}
           </strong>{' '}
           — 0 bytes uploaded.
         </span>
       </div>
       <div className="nl-export-actions">
+        {receipt ? (
+          <button
+            type="button"
+            className="nl-exp-btn primary"
+            onClick={() => downloadRedactionReceipt(receipt)}
+            title="Download verifiable SHA-256 zero-upload compliance certificate"
+          >
+            ⬇ REDACTION_RECEIPT.json
+          </button>
+        ) : null}
         {!standalone && canInstall ? (
           <button type="button" className="nl-exp-btn primary" onClick={() => void handleInstall()}>
             Install Offline App

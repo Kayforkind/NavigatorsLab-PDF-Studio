@@ -58,8 +58,11 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,mjs}'],
         // never precache the multi-MB OCR engine — it is runtime-cached on
         // first use instead (see navigateFallback + globIgnores below)
-        globIgnores: ['tess/**', 'tessdata/**', 'cmaps/**', 'standard_fonts/**'],
+        globIgnores: ['tess/**', 'tessdata/**', 'cmaps/**', 'standard_fonts/**', 'seo/**'],
         navigateFallback: 'index.html',
+        navigateFallbackDenylist: [
+          /^\/pdf-studio\/(redact-pdf-locally|edit-pdf-text-offline|sign-pdf-offline|merge-pdf-locally|split-pdf-pages|compress-pdf-offline|ocr-pdf-locally|fill-pdf-forms|compare-pdf-offline|add-watermark-pdf|remove-pdf-metadata|hipaa-pdf-redaction|legal-pdf-redaction|convert-images-to-pdf|rotate-reorder-pdf|docs\/)/,
+        ],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         runtimeCaching: [
           {
