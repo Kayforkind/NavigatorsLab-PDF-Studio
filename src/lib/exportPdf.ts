@@ -1017,7 +1017,7 @@ export function downloadBytes(
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('nl-pdf-exported', { detail: { filename, ...detail } }));
+    window.dispatchEvent(new CustomEvent('nl-pdf-exported', { detail: { filename, blob, ...detail } }));
   }
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { downloadRedactionReceipt, type RedactionReceipt } from '../lib/redactionReceipt';
+import { getChainTargetsForFile, stashChainFile } from '../lib/localChain';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -38,6 +39,8 @@ function isMuted(): boolean {
 export function PostExportStrip() {
   const [visibleCount, setVisibleCount] = useState<number>(0);
   const [receipt, setReceipt] = useState<RedactionReceipt | null>(null);
+  const [lastExport, setLastExport] = useState<{ blob: Blob; filename: string } | null>(null);
+  const [chainingTo, setChainingTo] = useState<string | null>(null);
   const [canInstall, setCanInstall] = useState<boolean>(false);
   const [bmTip, setBmTip] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
@@ -45,6 +48,7 @@ export function PostExportStrip() {
   const deferredPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
   const burstRef = useRef<number>(0);
   const pendingReceiptRef = useRef<RedactionReceipt | null>(null);
+  const pendingExportRef = useRef<{ blob: Blob; filename: string } | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
 
@@ -59,10 +63,13 @@ export function PostExportStrip() {
       setCanInstall(false);
     };
     const onExported = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ receipt?: RedactionReceipt }>).detail;
+      const detail = (ev as CustomEvent<{ receipt?: RedactionReceipt; blob?: Blob; filename?: string }>).detail;
       const incomingReceipt = detail?.receipt ?? null;
       if (incomingReceipt) {
         pendingReceiptRef.current = incomingReceipt;
+      }
+      if (detail?.blob && detail?.filename) {
+        pendingExportRef.current = { blob: detail.blob, filename: detail.filename };
       }
       if (!incomingReceipt && isMuted()) return;
       burstRef.current += 1;
@@ -72,12 +79,16 @@ export function PostExportStrip() {
       debounceTimerRef.current = window.setTimeout(() => {
         const count = burstRef.current;
         const latestReceipt = pendingReceiptRef.current;
+        const latestExport = pendingExportRef.current;
         burstRef.current = 0;
         pendingReceiptRef.current = null;
+        pendingExportRef.current = null;
         debounceTimerRef.current = null;
         if (!latestReceipt && isMuted()) return;
         setVisibleCount(count);
         setReceipt(latestReceipt);
+        setLastExport(latestExport);
+        setChainingTo(null);
         setBmTip(false);
         setCopied(false);
         if (hideTimerRef.current !== null) {
@@ -181,6 +192,22 @@ export function PostExportStrip() {
     }
   };
 
+  const chainTargets = lastExport
+    ? getChainTargetsForFile(lastExport.filename, lastExport.blob.type, 'pdf-studio')
+    : [];
+
+  const handleChain = async (targetId: string, href: string) => {
+    if (!lastExport || chainingTo) return;
+    setChainingTo(targetId);
+    const ok = await stashChainFile(lastExport.blob, lastExport.filename, 'pdf-studio');
+    if (ok) {
+      window.location.href = href;
+    } else {
+      setChainingTo(null);
+      window.location.href = href.replace(/([?&])handoff=1&?/, '$1').replace(/[?&]$/, '');
+    }
+  };
+
   return (
     <div className="nl-export-strip" role="status" aria-live="polite">
       <div className="nl-export-msg">
@@ -207,6 +234,18 @@ export function PostExportStrip() {
             ⬇ REDACTION_RECEIPT.json
           </button>
         ) : null}
+        {chainTargets.map((target) => (
+          <button
+            key={target.id}
+            type="button"
+            className="nl-exp-btn nl-exp-chain"
+            disabled={chainingTo !== null}
+            onClick={() => void handleChain(target.id, target.href)}
+            title="Transfer output directly in local browser IndexedDB — 0 bytes uploaded"
+          >
+            {chainingTo === target.id ? 'Transferring…' : target.label}
+          </button>
+        ))}
         {!standalone && canInstall ? (
           <button type="button" className="nl-exp-btn primary" onClick={() => void handleInstall()}>
             Install Offline App

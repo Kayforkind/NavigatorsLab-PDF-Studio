@@ -33,6 +33,9 @@ import type { FieldDesc } from './lib/forms';
 import { Icon } from './components/icons';
 import { Landing } from './components/Landing';
 import { PostExportStrip } from './components/PostExportStrip';
+import { StudioBar } from './components/StudioBar';
+import { QuickLauncher } from './components/QuickLauncher';
+import { consumeChainFile } from './lib/localChain';
 
 let toastSeq = 0;
 
@@ -151,6 +154,7 @@ export default function App() {
   });
   const [busy, setBusy] = useState('');
   const [lastReceipt, setLastReceipt] = useState<RedactionReceipt | null>(null);
+  const [launcherOpen, setLauncherOpen] = useState(false);
   const [toasts, setToasts] = useState<Array<{ id: number; msg: string }>>([]);
   const [dropState, setDropState] = useState<'none' | 'over'>('none');
   const [rotNoticeDismissed, setRotNoticeDismissed] = useState(false);
@@ -291,6 +295,32 @@ export default function App() {
     if (reqTool && validTools.includes(reqTool)) {
       setTool(reqTool);
     }
+    const wantHandoff = params.get('handoff') === '1';
+    if (wantHandoff) {
+      void (async () => {
+        try {
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete('handoff');
+          window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+        } catch {
+          /* ignore */
+        }
+        const incoming = await consumeChainFile();
+        if (!incoming) return;
+        const { file } = incoming;
+        if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          await openBytes(bytes, file.name);
+          toast(`Loaded ${file.name} from local RAM (0 bytes uploaded)`);
+        } else if (file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp)$/i.test(file.name)) {
+          const { bytes } = await imagesToPdf([file]);
+          const outName = file.name.replace(/\.[^.]+$/, '') + '.pdf';
+          await openBytes(bytes, outName);
+          toast(`Converted ${file.name} to PDF in local RAM (0 bytes uploaded)`);
+        }
+      })();
+      return;
+    }
     const wantSample = params.get('sample') === '1' || params.get('demo') === '1';
     const reqModal = params.get('modal');
     if (wantSample) {
@@ -346,12 +376,13 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = niceFileName(doc.name, 'page', idx + 1).replace(/\.pdf$/i, '') + '.png';
+      const pngName = niceFileName(doc.name, 'page', idx + 1).replace(/\.pdf$/i, '') + '.png';
+      a.download = pngName;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      window.dispatchEvent(new CustomEvent('nl-pdf-exported'));
+      window.dispatchEvent(new CustomEvent('nl-pdf-exported', { detail: { filename: pngName, blob } }));
       toast(t('app.pagePngDone', { n: idx + 1 }));
     } catch (err) {
       toast(err instanceof Error ? err.message : t('app.pngFailed'));
@@ -1082,6 +1113,15 @@ export default function App() {
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
       const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setLauncherOpen((v) => !v);
+        return;
+      }
+      if (launcherOpen) {
+        if (e.key === 'Escape') setLauncherOpen(false);
+        return;
+      }
       if (modal || signOpen) return;
       if (mod && e.key.toLowerCase() === 'o') {
         e.preventDefault();
@@ -1144,7 +1184,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modal, signOpen, selectedId, delAnn, quickSave, hasDocNow, printPdf]);
+  }, [modal, signOpen, launcherOpen, selectedId, delAnn, quickSave, hasDocNow, printPdf]);
 
   /* ---------------- drag & drop ---------------- */
   const onGlobalDrop = useCallback(
@@ -1171,6 +1211,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <StudioBar onOpenLauncher={() => setLauncherOpen(true)} />
       <header className="topbar">
         <div className="brand">
           <span className="brand-logo">
@@ -1186,13 +1227,15 @@ export default function App() {
           </span>
         </div>
 
-        <span
-          className="local-ram-pill"
-          title="100% client-side: pdf-lib, pdfjs-dist, and Tesseract WASM execute strictly inside local browser memory — works offline with 0 bytes uploaded."
-        >
-          <span className="local-ram-dot" aria-hidden="true" />
-          Local RAM · 0 Uploads
-        </span>
+        {!hasDoc ? (
+          <span
+            className="local-ram-pill"
+            title="100% client-side: pdf-lib, pdfjs-dist, and Tesseract WASM execute strictly inside local browser memory — works offline with 0 bytes uploaded."
+          >
+            <span className="local-ram-dot" aria-hidden="true" />
+            Local RAM · 0 Uploads
+          </span>
+        ) : null}
 
         {hasDoc ? (
           <>
@@ -1625,6 +1668,15 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <QuickLauncher
+        open={launcherOpen}
+        onClose={() => setLauncherOpen(false)}
+        onSelectTool={(nextTool) => {
+          setTool(nextTool);
+          toast(`Switched to ${t(`tools.${nextTool}.label`)}`);
+        }}
+      />
 
       <PostExportStrip />
 

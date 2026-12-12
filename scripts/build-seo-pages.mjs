@@ -400,6 +400,13 @@ function renderPage(page) {
     body{margin:0;background:radial-gradient(circle at top right,rgba(56,189,248,.12),transparent 42%),var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
     a{color:var(--accent);text-decoration:none}
     a:hover{text-decoration:underline}
+    .sbar{height:28px;background:#071120;border-bottom:1px solid rgba(148,163,184,.2);font-size:11px;display:flex;align-items:center}
+    .sbar-in{max-width:980px;width:100%;margin:0 auto;padding:0 20px;display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+    .sbar-in::-webkit-scrollbar{display:none}
+    .sbar-mark{padding:2px 5px;border-radius:4px;background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.35);color:#7dd3fc;font:800 10px/1 ui-monospace,Consolas,monospace}
+    .sbar a{color:#94a3b8;font-weight:600;padding:3px 7px;border-radius:5px;border:1px solid transparent}
+    .sbar a:hover{color:#f8fafc;background:rgba(255,255,255,.07);text-decoration:none}
+    .sbar a.active{color:#5eead4;background:rgba(45,212,191,.14);border-color:rgba(45,212,191,.35)}
     .top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line);background:rgba(11,15,23,.92);backdrop-filter:blur(10px)}
     .brand{display:flex;align-items:center;gap:10px;font-weight:800;color:var(--ink);font-size:15px}
     .pill-ram{display:inline-flex;align-items:center;gap:7px;padding:4px 10px;border-radius:999px;background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.4);color:#34d399;font-size:11.5px;font-weight:700}
@@ -441,6 +448,17 @@ function renderPage(page) {
   </style>
 </head>
 <body>
+  <nav class="sbar" aria-label="NavigatorsLab Ecosystem">
+    <div class="sbar-in">
+      <span class="sbar-mark" aria-hidden="true">NL</span>
+      <a href="https://navigatorslab.com/">Studio</a>
+      <a class="active" aria-current="page" href="${BASE}/">PDF Studio</a>
+      <a href="https://navigatorslab.com/tools/">24 Tools</a>
+      <a href="https://insights.navigatorslab.com/">Insights</a>
+      <a href="https://predictions.navigatorslab.com/">Predictions</a>
+      <a href="https://predictions.navigatorslab.com/challenge">Daily Challenge</a>
+    </div>
+  </nav>
   <header class="top">
     <a class="brand" href="${BASE}/">PDF Studio <span style="color:var(--muted);font-weight:500">by NavigatorsLab</span></a>
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
